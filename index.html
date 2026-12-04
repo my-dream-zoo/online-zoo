@@ -314,7 +314,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261121105316';
+import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261204094600';
 
 /* ==========================================================================
    內容與設定（園方可以自己改）
@@ -1025,7 +1025,7 @@ function bigSignTex(text,bg){ const c=document.createElement('canvas'), q0=c.get
   bounceText(q,text,w/2,88,fs,bg);
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; return [t,w/170]; }
 const STAGE_SS=1.15;   // 展場（棲地、玻璃、石牆、造景、紙板動物）放大 15%，腹地也跟著加大
-function makeStage(islandKey,kind,title){ const I=ISLANDS[islandKey], dx=I.x-CENTER.x, dz=I.z-CENTER.z, L=Math.hypot(dx,dz), ux=dx/L, uz=dz/L;   /* 展場正面朝中央廣場 */
+function makeStage(islandKey,kind,title){ const legacyNodes=new Set(scene.children), legacyStatic=STATIC.length, legacySeats=SEATS_FIX.length, legacyHills=HILLS.length, legacyClear=KEEP_CLEAR.length, legacyTrees=TREES.length; const tvBenchNodes=[]; const I=ISLANDS[islandKey], dx=I.x-CENTER.x, dz=I.z-CENTER.z, L=Math.hypot(dx,dz), ux=dx/L, uz=dz/L;   /* 展場正面朝中央廣場 */
   const th=Math.atan2(-ux,-uz), Fx=-ux, Fz=-uz, Lx=-uz, Lz=ux, cx=I.x+ux*2.5*STAGE_SS, cz=I.z+uz*2.5*STAGE_SS, at=(fwd,lat)=>[cx+(Fx*fwd+Lx*lat)*STAGE_SS, cz+(Fz*fwd+Lz*lat)*STAGE_SS];   /* 展場整體放大 */
   // 紙板動物的群組（舊的比例 1.3，紙板走近會翻起來）
   const g=new THREE.Group(); g.position.set(cx,0,cz); g.rotation.y=th; g.scale.setScalar(1.3*STAGE_SS); scene.add(g);
@@ -1100,7 +1100,7 @@ function makeStage(islandKey,kind,title){ const I=ISLANDS[islandKey], dx=I.x-CEN
   const grill=new THREE.Mesh(rboxGeo(.3,.18,.04,.03),std('#3a3f47')); grill.position.set(.68,.62,.43); tv.add(grill);
   [-1,1].forEach(sd=>{ const an=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.75,6),std('#3a3f47')); an.position.set(sd*.25,1.95,0); an.rotation.z=-sd*.45; tv.add(an); const ball=new THREE.Mesh(new THREE.SphereGeometry(.07,12,10),std('#e2583e')); ball.position.set(sd*.42,2.28,0); tv.add(ball); });   // 天線
   const [st,sasp]=bigSignTex(title+'直播',kind==='meerkat'?'#e0892e':'#3f8f6e'); const sgn=new THREE.Mesh(new THREE.PlaneGeometry(.7*sasp,.7),new THREE.MeshBasicMaterial({map:st,transparent:true,alphaTest:.1})); sgn.position.set(0,2.65,-.47); tv.add(sgn);   // 大字白邊小招牌（掛在佈景上方）
-  { tv.updateMatrixWorld(true); [-.9,.9].forEach(x=>{ const v=tv.localToWorld(new THREE.Vector3(x,0,3.0)); makeBench(v.x,v.z,tv.rotation.y+Math.PI); SEATS_FIX[SEATS_FIX.length-1].tv=islandKey; }); }   // 電視機前面的長椅
+  { tv.updateMatrixWorld(true); [-.9,.9].forEach(x=>{ const v=tv.localToWorld(new THREE.Vector3(x,0,3.0)); tvBenchNodes.push(makeBench(v.x,v.z,tv.rotation.y+Math.PI)); SEATS_FIX[SEATS_FIX.length-1].tv=islandKey; }); }   // 電視機前面的長椅
   const sun=cutout(DRAW.sun,.55,.55,{parent:tv,shadow:false,pop:false}), moon=cutout(DRAW.moon,.48,.48,{parent:tv,shadow:false,pop:false}); sun.position.set(-1.1,1.75,-.44); moon.position.set(-1.1,1.75,-.44); moon.visible=false;   // 佈景上的太陽／月亮（白天、晚上換）
   // 站在展場前看的位置、看展場的方向
   const front={x:cx-ux*3.9,z:cz-uz*3.9};
@@ -1156,7 +1156,71 @@ function makeStage(islandKey,kind,title){ const I=ISLANDS[islandKey], dx=I.x-CEN
     [-5.0,5.0].forEach(l=>{ const M=hill(8.7,l,.75,1.35,.32); put(M,8.6,l-.5,'flower'); put(M,8.8,l+.5,'flower'); });
   }   // 展場（含石頭牆、玻璃）不能走進去
   FADERS.push(g);
+  if(kind==='meerkat'){
+    // 共用原有直播電視與解說牌；只撤除狐獴舊造景、花圃、觀眾椅。
+    const keep=new Set([tv,guide,...tvBenchNodes]);
+    const removed=new Set(scene.children.filter(n=>!legacyNodes.has(n)&&!keep.has(n)));
+    removed.forEach(n=>scene.remove(n));
+    for(let i=EDIT.length-1;i>=0;i--)if(EDIT[i].objs.some(n=>removed.has(n)))EDIT.splice(i,1);
+    for(let i=FADERS.length-1;i>=0;i--)if(removed.has(FADERS[i]))FADERS.splice(i,1);
+    const tvSeats=SEATS_FIX.slice(legacySeats).filter(s=>s.tv===islandKey);
+    const oldTrees=TREES.splice(legacyTrees);
+    for(let i=CLIMB.length-1;i>=0;i--)if(oldTrees.some(t=>Math.hypot(t.x-CLIMB[i].x,t.z-CLIMB[i].z)<.05))CLIMB.splice(i,1);
+    STATIC.splice(legacyStatic);SEATS_FIX.splice(legacySeats);SEATS_FIX.push(...tvSeats);HILLS.splice(legacyHills);KEEP_CLEAR.splice(legacyClear);
+    tvBenchNodes.forEach(n=>STATIC.push({x:n.position.x,z:n.position.z,hw:.7,hd:.3,yaw:n.rotation.y}));
+    STATIC.push({x:tv.position.x,z:tv.position.z,hw:1.75,hd:.75,yaw:tv.rotation.y},{x:gx2,z:gz2,r:.3});
+    STAGES[islandKey].anim=[];
+    initPaperStage(new THREE.Vector3(cx,0,cz),th);
+  }
 }
+// 狐獴專用座位與觀賞；其他展區仍使用原來的控制器。
+let paperStage=null,paperRoot=null,paperYaw=0,paperLoading=null,paperError=null,paperView=false,paperPan=0,paperPitch=0,paperZoom=1,paperSaved=null,paperReviewDone=false;
+const paperSeats=[];
+const paperUI=document.createElement('div');paperUI.id='paperSeats';document.body.append(paperUI);
+paperUI.innerHTML='<div id="paperNear" hidden><button id="paperRest">坐下休息</button><button id="paperWatch">坐下觀賞</button></div><button id="paperToggle" hidden>返回休息視角</button><button id="paperStand" hidden>站起來</button><div id="paperStatus" hidden></div>';
+const paperStyle=document.createElement('style');paperStyle.textContent=`#paperSeats button{font:600 14px "Microsoft JhengHei",sans-serif;color:#523c29;background:rgba(255,249,234,.95);border:1px solid #bc9765;border-radius:22px;padding:10px 16px;cursor:pointer;touch-action:manipulation}#paperNear{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:35;white-space:nowrap}#paperNear[hidden],#paperSeats [hidden]{display:none!important}#paperStand,#paperToggle{position:fixed;top:70px;z-index:35;font-size:12px!important;padding:7px 11px!important;background:rgba(255,249,234,.72)!important}#paperStand{right:12px}#paperToggle{left:12px}body.paper-view #topBar,body.paper-view #joy,body.paper-view #tapHint,body.paper-view #rmenu,body.paper-view #mini,body.paper-view #hud,body.paper-view #quest,body.paper-view #placeTag,body.paper-view #sideBtns,body.paper-view #ctx,body.paper-view #quizBtn,body.paper-view #bagBtn,body.paper-view #interBtn,body.paper-view #emoteBtn,body.paper-view #emoteMenu,body.paper-view #shopBtn,body.paper-view #toast{visibility:hidden!important}body.paper-view #paperStand,body.paper-view #paperToggle{top:12px}#paperStatus{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);z-index:35;background:#fff5df;padding:10px;border-radius:12px}`;document.head.append(paperStyle);
+const pEl=id=>document.getElementById(id);
+function initPaperStage(origin,yaw){paperRoot=new THREE.Group();paperRoot.position.copy(origin);paperRoot.rotation.y=yaw;scene.add(paperRoot);paperRoot.updateMatrixWorld(true);paperYaw=yaw;
+ const p=paperRoot.localToWorld(new THREE.Vector3(0,0,-1.7));
+ STATIC.push({x:p.x,z:p.z,hw:5.35,hd:2.5,yaw});
+ // 預先登記椅子，避免圖檔尚未載入時導航穿越座位。
+ for(const x of [-2.4,2.4])for(const z of [3.3,5]){const p=paperRoot.localToWorld(new THREE.Vector3(x,0,z));STATIC.push({x:p.x,z:p.z,hw:1.30,hd:.31,yaw});}
+ KEEP_CLEAR.push([origin.x,origin.z,8.3]);resetGrid();
+}
+function loadPaperStage(){if(paperLoading)return paperLoading;
+ paperLoading=import('./assets/meerkat-zone/theater.js').then(m=>m.createMeerkatTheater({world:scene,renderer,origin:paperRoot.position,yaw:paperYaw,onColliders(rocks){for(const r of rocks)STATIC.push({x:r.p.x,z:r.p.z,hw:r.hw,hd:r.hd,yaw:paperYaw});resetGrid();}})).then(st=>{paperStage=st;
+ for(const seat of st.seats){const v=st.toWorld(seat.position.x,0,seat.position.z),a=st.toWorld(seat.position.x,0,seat.position.z+.85);paperSeats.push({id:seat.id,paper:true,x:v.x,z:v.z,y:.28,yaw:paperYaw+Math.PI,ax:a.x,az:a.z});}
+ window.__paperTheater={...st,worldSeats:paperSeats};return st;
+ }).catch(e=>{paperError=e;console.error('狐獴紙劇場載入失敗',e);pEl('paperStatus').hidden=false;pEl('paperStatus').textContent='狐獴展場載入失敗，請重新整理';return null;});return paperLoading;
+}
+function nearPaperSeat(d){if(!person||!paperStage)return null;return paperSeats.filter(s=>paperStage.seats.find(q=>q.id===s.id)?.occupiedBy===null).sort((a,b)=>Math.hypot(person.position.x-a.x,person.position.z-a.z)-Math.hypot(person.position.x-b.x,person.position.z-b.z)).find(s=>Math.hypot(person.position.x-s.x,person.position.z-s.z)<d);}
+function takePaperSeat(s,viewing){if(!s||!paperStage)return;if(seatMode)standUp();if(!paperStage.seatStore.occupy(s.id,'local-player'))return;
+ mover=null;curSeat=s;seatMode='chair';seatT=0;sitDown(s);setAct('sit');paperSaved={p:camera.position.clone(),t:controls.target.clone(),fov:camera.fov};paperPan=paperPitch=0;paperZoom=1;setPaperViewing(viewing);
+}
+function setPaperViewing(on){paperView=on;controls.enabled=!on;person.visible=!on;document.body.classList.toggle('paper-view',on);pEl('paperToggle').textContent=on?'返回休息視角':'切換觀賞視角';if(!on&&paperSaved){camera.position.copy(paperSaved.p);controls.target.copy(paperSaved.t);camera.fov=paperSaved.fov;camera.updateProjectionMatrix();}if(on)paperCamera();}
+function leavePaperSeat(){paperStage?.seatStore.release(curSeat.id,'local-player');setPaperViewing(false);paperSaved=null;}
+pEl('paperRest').onclick=()=>takePaperSeat(nearPaperSeat(2.2),false);pEl('paperWatch').onclick=()=>takePaperSeat(nearPaperSeat(2.2),true);pEl('paperStand').onclick=()=>standUp();pEl('paperToggle').onclick=()=>setPaperViewing(!paperView);
+let paperDrag=null;
+canvas.addEventListener('pointerdown',e=>{if(!paperView)return;e.stopImmediatePropagation();paperDrag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);},{capture:true});
+canvas.addEventListener('pointermove',e=>{if(!paperView||!paperDrag||paperDrag.id!==e.pointerId)return;e.stopImmediatePropagation();paperPan-=(e.clientX-paperDrag.x)*.008*(1+paperZoom);paperPitch+=(e.clientY-paperDrag.y)*.004;paperDrag.x=e.clientX;paperDrag.y=e.clientY;},{capture:true});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{if(!paperView)return;paperDrag=null;e.stopImmediatePropagation();},{capture:true});
+canvas.addEventListener('wheel',e=>{if(!paperView)return;e.preventDefault();e.stopImmediatePropagation();paperZoom=THREE.MathUtils.clamp(paperZoom+e.deltaY*.0012,0,1);},{capture:true,passive:false});
+function paperCamera(){if(!paperStage)return;
+ // 沿用樣板的正面平移、仰角與背景邊界計算，轉成狐獴島世界座標。
+ const fov=camera.aspect<1?52:42,vT=Math.tan(fov*Math.PI/360),hT=vT*camera.aspect,SAFE=4.13,TZ=-2,dFar=Math.min(4.5/hT,(SAFE-1.2)/vT*.95),dNear=Math.min(4.2,dFar),d=dNear+(dFar-dNear)*paperZoom,R=d-1.5,EMAX=.55,tyOf=e=>THREE.MathUtils.clamp(.95-(e-.2)*1.5,.55,1.3),okE=e=>{const TY=tyOf(e),y=TY+R*Math.sin(e),dist=R*Math.cos(e)+1.5;return y+dist*Math.tan(fov*Math.PI/360-e)<=SAFE;};let emin=-.08;while(emin<EMAX&&!okE(emin))emin+=.01;
+ paperPitch=THREE.MathUtils.clamp(paperPitch,emin-.2,EMAX-.2);const elev=.2+paperPitch,TY=tyOf(elev),vw=(R*Math.cos(elev)+1.5)*hT,limX=Math.max(0,4.15-vw);paperPan=THREE.MathUtils.clamp(paperPan,-limX,limX);
+ camera.fov=fov;camera.updateProjectionMatrix();camera.position.copy(paperStage.toWorld(paperPan,TY+R*Math.sin(elev),TZ+R*Math.cos(elev)));controls.target.copy(paperStage.toWorld(paperPan,TY,TZ));camera.lookAt(controls.target);
+}
+function updatePaperStage(dt){if(!person||!paperRoot)return;
+ const q=new URLSearchParams(location.search),review=q.get('meerkat'),loader=document.getElementById('loader');let entered=loader.classList.contains('out')||loader.style.display==='none';
+ if(review&&loader.classList.contains('ready')){loader.classList.add('out');loader.style.display='none';entered=true;}
+ if(!paperLoading&&(entered||review||person.position.distanceTo(paperRoot.position)<14))loadPaperStage();
+ if(paperStage){paperStage.update(dt,performance.now()/1000);
+  if(review&&entered&&!paperReviewDone){paperReviewDone=true;const v=paperStage.toWorld(0,0,6.6);placeAt(v.x,v.z,paperYaw+Math.PI);const t=paperStage.toWorld(0,1.6,-1.5),eye=paperStage.toWorld(0,6.2,camera.aspect<1?20:13.5);controls.target.copy(t);camera.position.copy(eye);if(review==='seat'){takePaperSeat(paperSeats[0],true);paperPan=+(q.get('panx')||0);paperPitch=+(q.get('pany')||0);} }
+ }
+ const seated=!!curSeat?.paper;pEl('paperNear').hidden=seated||!nearPaperSeat(2.2);pEl('paperToggle').hidden=pEl('paperStand').hidden=!seated;
+}
+
 makeStage('狐獴島','meerkat','狐獴'); makeStage('孟加拉虎島','tiger','孟加拉虎');
 
 { const I=ISLANDS.保育員工作區, at=(dx,dz)=>[I.x+dx,I.z+dz];
@@ -1726,7 +1790,7 @@ let camDragging=false, camDragT=0, lastMoveF=1; controls.addEventListener('start
 function camAssist(dt,manual){ if(manual&&lastMoveF<.35) return; if(camDragging||performance.now()-camDragT<1500||chatNPC||dressing) return; const t=controls.target, cx=camera.position.x-t.x, cz=camera.position.z-t.z, r=Math.hypot(cx,cz); if(r<.5) return;
   const cur=Math.atan2(cx,cz), want=person.rotation.y+Math.PI; const d=Math.atan2(Math.sin(want-cur),Math.cos(want-cur)); if(Math.abs(d)>2.4||Math.abs(d)<.03) return;
   const stepA=Math.max(-.55*dt,Math.min(.55*dt,d*dt*.9)), na=cur+stepA;   /* 慢慢轉，最快每秒約 30 度 */ camera.position.x=t.x+Math.sin(na)*r; camera.position.z=t.z+Math.cos(na)*r; }
-function followCam(dt){ camTgt.set(person.position.x,person.position.y+.9,person.position.z); const d=camTgt.clone().sub(controls.target).multiplyScalar(Math.min(1,dt*4)); controls.target.add(d); camera.position.add(d); }
+function followCam(dt){ if(paperView)return; camTgt.set(person.position.x,person.position.y+.9,person.position.z); const d=camTgt.clone().sub(controls.target).multiplyScalar(Math.min(1,dt*4)); controls.target.add(d); camera.position.add(d); }
 let lastPlace='', gateFade=1;
 // 大門擋在鏡頭和人物中間時，變半透明
 const fadeRay=new THREE.Raycaster(), fadeHead=new THREE.Vector3();
@@ -1828,7 +1892,7 @@ function setupUI2(){
     const nearPool=Math.abs(P.x-POOL.x)<POOL.hw+2.2&&Math.abs(P.z-POOL.z)<POOL.hd+2.2;
     if(!swimOn&&nearPool) L.push(['換泳衣','swim',wearSwim]); if(swimOn&&!inPool(P.x,P.z)) L.push(['換回衣服','shirt',wearBack]);
     if(seatMode==='chair'&&curSeat&&curSeat.tv) L.push(['觀看直播','tv',()=>openLive(curSeat.tv)]);
-    if(seatMode) L.push(['站起來','stop',()=>doAct('idle')]); else if(nearestSeat(2.2)) L.push(['坐下','seat',()=>doAct('sit')]);
+    if(seatMode) L.push(['站起來','stop',()=>doAct('idle')]); else if(nearestSeat(2.2)||nearPaperSeat(2.2)) L.push(['坐下','seat',()=>doAct('sit')]);
     if(!inIndoor()&&near(PLACE.室內用餐區,4.4)&&(h==='drink'||h==='chips')) L.push(['進去用餐','home',()=>$('bIndoor').click()]);
     const key=L.map(x=>x[0]).join('|'); { const mt=$('ctx').querySelector('.meter'); if(mt){ const lv=foodLevel(); mt.firstChild.style.height=Math.round(lv*100)+'%'; mt.classList.toggle('low',lv<.3); } } if(key===ctxKey) return; ctxKey=key; const box=$('ctx'); box.innerHTML='';
     L.slice(0,4).forEach(([t,ic,fn])=>{ const b=document.createElement('button'); b.innerHTML=UI_ICON[ic]+t+((ic==='cup'||ic==='chips')&&/一口/.test(t)?`<span class="meter"><i style="height:${Math.round(foodLevel()*100)}%"></i></span>`:''); b.onclick=()=>{ fn(); ctxKey=null; }; box.appendChild(b); }); };
@@ -2268,7 +2332,7 @@ function allSeats(){ const L=[{x:BENCH.x,z:BENCH.z-.08,y:.29,yaw:Math.PI,ax:BENC
   const g=PLACE.室內用餐區; if(g){ g.updateMatrixWorld(true); const ry=g.rotation.y; [[-1.35,-IN_D/2+.95,ry+Math.PI],[-.45,-IN_D/2+.95,ry+Math.PI],[.45,-IN_D/2+.95,ry+Math.PI],[1.35,-IN_D/2+.95,ry+Math.PI],[-2.0,.7,ry+Math.PI/2],[-.9,.7,ry-Math.PI/2],[.9,.7,ry+Math.PI/2],[2.0,.7,ry-Math.PI/2]].forEach(([x,z0,yw])=>{ const v=g.localToWorld(new THREE.Vector3(x,0,z0)), a=g.localToWorld(new THREE.Vector3(x,0,z0+.55)); L.push({x:v.x,z:v.z,y:.27,yaw:yw,ax:a.x,az:a.z}); }); }
   return L; }
 function nearestSeat(maxD){ if(!person) return null; const P=person.position; let best=null, bd=maxD; for(const s of allSeats()){ const d=Math.hypot(P.x-s.x,P.z-s.z); if(d<bd){ bd=d; best=s; } } return best; }
-function standUp(){ if(seatMode==='chair'&&curSeat) person.position.set(curSeat.ax,0,curSeat.az); else person.position.y=0; seatMode=''; curSeat=null; act='idle'; actT=0; markAct(); }
+function standUp(){ if(curSeat?.paper)leavePaperSeat(); if(seatMode==='chair'&&curSeat) person.position.set(curSeat.ax,0,curSeat.az); else person.position.y=0; seatMode=''; curSeat=null; act='idle'; actT=0; markAct(); }
 function sitDown(s){ person.position.set(s.x,s.y,s.z); person.rotation.y=s.yaw; wantYaw=s.yaw; }
 // 一次性的動作：做一次（秒數）就回到呼吸待機；坐著時回到坐姿
 const ONE_SHOT={wave:2.2,jump:1.6,pray:2.8,bow:2.6,photo:2.5,lot:2.5,drink:2.6,eat:2.4};
@@ -2290,7 +2354,7 @@ function doAct(a){
   if(a==='lot'){ if(holding&&h!=='lot') return toast(`手上拿著${NAME[h]}，先收好才能拿籤`); if(h!=='lot') setHandItem('lot'); }
   if(a==='drink'){ if(h!=='drink') return toast('手上沒有飲料，去小賣店買一杯吧'); if(inv.empty) return toast('飲料喝完了，空杯先收進背包，到垃圾桶再丟'); }
   if(a==='eat'){ if(h!=='chips') return toast('手上沒有零食，去小賣店買一包洋芋片吧'); if(inv.empty) return toast('洋芋片吃完了，空袋子先收進背包，到垃圾桶再丟'); }
-  if(a==='sit'){ const st=nearestSeat(6); if(!st) return toast('附近沒有椅子，可以按「坐地上」原地坐下'); if(seatMode==='chair'&&curSeat===st) return;
+  if(a==='sit'){ const ps=nearPaperSeat(2.2);if(ps)return takePaperSeat(ps,false);const st=nearestSeat(6); if(!st) return toast('附近沒有椅子，可以按「坐地上」原地坐下'); if(seatMode==='chair'&&curSeat===st) return;
     walkTo(st.ax,st.az,()=>{ curSeat=st; seatMode='chair'; seatT=0; sitDown(st); setAct('sit'); stamp('bench'); }); return; }
   if(a==='sitGround'){ mover=null; if(seatMode==='ground') return; if(seatMode) standUp(); seatMode='ground'; seatT=0; setAct('sitGround'); return; }
   mover=null; if(seatMode&&!(SEATED_OK[a])) standUp(); setAct(a);
@@ -2580,7 +2644,7 @@ function openFoot(i=0){ const T=FOOT_TRAILS[i]||FOOT_TRAILS[0]; if(!T) return; c
 // 點擊（不是拖曳轉視角）才算
 { const ray=new THREE.Raycaster(), v=new THREE.Vector2(); let down=null;
   canvas.addEventListener('pointerdown',e=>{ down=[e.clientX,e.clientY]; });
-  canvas.addEventListener('pointerup',e=>{ if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6) return; const r=canvas.getBoundingClientRect();
+  canvas.addEventListener('pointerup',e=>{ if(paperView)return; if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6) return; const r=canvas.getBoundingClientRect();
     v.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1); ray.setFromCamera(v,camera); if(chatNPC||(editing&&editHit)) return;
     const nh=ray.intersectObjects(NPC_LIST.map(o=>o.n),true)[0]; if(nh){ let o=nh.object; while(o&&!NPC_LIST.some(q=>q.n===o)) o=o.parent; const e=NPC_LIST.find(q=>q.n===o); if(e) return talkTo(e); }
     const fh=ray.intersectObjects(footprints)[0]; if(fh) return openFoot(fh.object.userData.trail);
@@ -2715,7 +2779,7 @@ renderer.setAnimationLoop(()=>{ const raw=clock.getDelta(), dt=Math.min(raw,.05)
   if(toastT>0){ toastT-=dt; if(toastT<=0) toastEl.className=''; else headToast(); } else if(toastQ.length){ toast(toastQ.shift()); toastT=2.2; } editFloat();
   const ind=inIndoor(); if(ind!==lastIndoor){ lastIndoor=ind; drawHud(); }
   if(person&&!mover){ const near=nearestTrash()[1]<1.4; if(near&&!nearTrash&&inv.hand==='none'&&trashInBag().length) toast('旁邊就是垃圾桶，背包裡的空杯空袋可以拿出來丟（按「丟進垃圾桶」）'); nearTrash=near; }
-  controls.update(); renderer.render(scene,camera); });
+  updatePaperStage(dt); controls.update(); if(paperView)paperCamera(); renderer.render(scene,camera); });
 // 位置存在這支手機（瀏覽器 localStorage），不會上傳
 const POS_KEY='zooIslandPos'; let posSaveT=0;
 function savePos(){ if(!progReady||WIPE) return; saveProgress(); if(!person||dressing) return; const P=person.position; if(!walkable(P.x,P.z)&&!seatMode) return; try{ localStorage.setItem(POS_KEY,JSON.stringify({x:+P.x.toFixed(2),z:+P.z.toFixed(2),yaw:+person.rotation.y.toFixed(2),at:Date.now()})); }catch(_){} }
@@ -2732,7 +2796,7 @@ function loadProgress(p){ if(!p) return; Object.assign(inv,p.inv||{}); if(!Array
   done.quiz.clear(); (p.quiz||[]).forEach(q=>{ const i=QUIZ.findIndex(x=>x.q===q); if(i>=0) done.quiz.add(i); });
   done.area.clear(); (p.area||[]).forEach(k=>{ if(AREA_READS[k]) done.area.add(k); });
   if(p.look) look={...look,...p.look}; rebuild(); drawHud(); drawQuest(); }
-function askResume(){ let s=null, p=null; try{ s=JSON.parse(localStorage.getItem(POS_KEY)||'null'); p=JSON.parse(localStorage.getItem(PROG_KEY)||'null'); }catch(_){}
+function askResume(){ if(new URLSearchParams(location.search).has('meerkat')){progReady=true;return;} let s=null, p=null; try{ s=JSON.parse(localStorage.getItem(POS_KEY)||'null'); p=JSON.parse(localStorage.getItem(PROG_KEY)||'null'); }catch(_){}
   const hasPos=!!s&&walkable(s.x,s.z)&&Math.hypot(s.x-.2,s.z-16.4)>=2.5, hasProg=!!p&&((p.inv&&(p.inv.score>0||p.inv.money!==CFG.進場金額||(p.inv.bag||[]).length))||(p.read||[]).length||(p.quiz||[]).length||(p.area||[]).length||Object.keys((p.got&&p.got.stamp)||{}).length);
   if(!hasPos&&!hasProg){ progReady=true; return; }
   const r=hasPos?(regionAt(s.x,s.z)||''):'', where=hasPos?(r.startsWith('bridge')?'木橋':(r||'園區裡')):'大門口';
