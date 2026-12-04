@@ -72,7 +72,7 @@ var ANIMALS = [
 // 棲地預覽：背景板＋景觀立牌＋動物。
 // depth：0＝最前面、1＝最後面；x：水平位置（%）；h：在 600px 高的畫面裡的高度；flip：左右翻。
 // actors：size＝立牌大小；range＝可以走動的左右範圍（%）；behaviors＝會做的動作（重複寫＝比較常做），min/max＝做幾秒，speed＝每秒走幾 %。
-// 紙劇場六層（2026-11-29 Yun）：由後往前；frame＝這層有全框（窗口內縮 % [上,右,下,左]），只有 1～3 層可以有框
+// 紙劇場六層（2026-11-29 作者）：由後往前；frame＝這層有全框（窗口內縮 % [上,右,下,左]），只有 1～3 層可以有框
 // 物件：x＝水平中心 %、bottom＝離底 %、h＝600px 高畫面裡的高度、w＝寬度佔盒子 %、edge＝貼齊窗口左/右、flip＝左右翻、fill＝橫向撐滿、sky＝整張背景板
 // actors：layer＝放在第幾層、bottom＝腳底離底 %、size＝立牌大小、range＝可以走動的左右範圍 %
 var ZONES = [
@@ -115,7 +115,7 @@ var ZONES = [
         behaviors: [ { anim: 'stand-look', min: 6, max: 12 }, { anim: 'stand-look', min: 6, max: 12 }, { anim: 'dig', min: 3, max: 5 } ] },
       { animal: 'meerkat', layer: 5, x: 52, bottom: 14, size: 0.14, range: [20, 80], face: -1,
         behaviors: [ { anim: 'walk', min: 3, max: 6, speed: 4 }, { anim: 'dig', min: 3, max: 6 }, { anim: 'burrow', min: 4, max: 8 }, { anim: 'run', min: 1.5, max: 3, speed: 14 } ] },
-      // 2026-12-03 Yun：曬太陽的坐／躺比較有觀賞性 → 移到最前排（第 6 層）
+      // 2026-12-03 作者：曬太陽的坐／躺比較有觀賞性 → 移到最前排（第 6 層）
       { animal: 'meerkat', layer: 6, x: 64, bottom: 4, size: 0.16, range: [60, 68], face: -1,
         behaviors: [ { anim: 'bask-sit', min: 8, max: 15 }, { anim: 'bask-back', min: 8, max: 15 }, { anim: 'walk', min: 2, max: 4, speed: 4 } ] },
       { animal: 'meerkat', layer: 6, x: 40, bottom: 4, size: 0.16, range: [28, 52], face: 1,
@@ -211,7 +211,7 @@ lowTufts.forEach(([x,z,h],i)=>{const src='assets/meerkat-zone/meerkat-zone/grass
 }
 const clouds=[],actors=[];
 function label(){const c=document.createElement('canvas');c.width=1024;c.height=150;const g=c.getContext('2d');g.fillStyle='#b77f42';g.beginPath();g.roundRect(8,12,1008,124,58);g.fill();g.strokeStyle='#fff6df';g.lineWidth=8;g.stroke();g.fillStyle='#fff9ec';g.font='bold 58px Microsoft JhengHei';g.textAlign='center';g.textBaseline='middle';g.fillText(zone.name,512,77);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;mesh(new THREE.PlaneGeometry(4.2,.62),new THREE.MeshBasicMaterial({map:t,alphaTest:.3,side:THREE.DoubleSide}),0,BASE+H+.52,Z0+.12).name='背景中央招牌';}
-function build(){zone.layers.forEach((layer,i)=>{const z=Z0+i*GAP;layer.items.forEach((it,j)=>{if(i===5 && (it.src.includes("wall_near")||it.src.endsWith("rocks.png")))return;let w,h,x=0;if(it.sky){w=W;h=H;}else{const im=images.get(it.src);if(it.fill||it.w){w=W*(it.w||100)/100;h=w*im.h/im.w;}else{h=it.h/600*H;w=h*im.w/im.h;}if(it.edge)x=(it.edge==='left'?-1:1)*(W/2-W*(it.inset||0)/100-w/2);else x=((it.x||50)/100-.5)*W;}const grounded=!it.sky&&!it.drift&&(!it.fill||/grassland(?:_v8)?\.webp$/.test(it.src));/* 2026-12-03 Yun：低角度看會露出紙片底部直線與後方空隙 → 立在地上的紙片往沙裡埋一點（洞穴、土丘是狐獴踩的地方，不埋） */const sink=!grounded||/cave\.webp$|mound\.webp$/.test(it.src)?0:/grassland/.test(it.src)?.3:Math.min(.2,h*.08);const y=it.sky?BASE+H/2:grounded?h/2+.015-sink:BASE+(it.bottom||0)/100*H+h/2;const obj=cutout(it.src,w,h,x,y,(it.corner?-.05:it.breakout?z+.12:z)+j*.003,it.paper!==false&&!it.sky,it.flip);if(it.sky||it.src.endsWith('hills.webp')){curveBackdrop(obj,w,h);if(!it.sky)obj.position.z=Z0+.04;}if(it.drift){clouds.push({obj,x});obj.traverse(o=>{o.castShadow=false;});}});/* ??????????? */});buildSideWalls();buildRocks();buildSandApron();label();zone.actors.forEach((cfg,i)=>{const a={cfg,x:cfg.x,dir:cfg.face||1,index:0,elapsed:0,left:0,obj:null,shadow:null};actors.push(a);pick(a,i);});}
+function build(){zone.layers.forEach((layer,i)=>{const z=Z0+i*GAP;layer.items.forEach((it,j)=>{if(i===5 && (it.src.includes("wall_near")||it.src.endsWith("rocks.png")))return;let w,h,x=0;if(it.sky){w=W;h=H;}else{const im=images.get(it.src);if(it.fill||it.w){w=W*(it.w||100)/100;h=w*im.h/im.w;}else{h=it.h/600*H;w=h*im.w/im.h;}if(it.edge)x=(it.edge==='left'?-1:1)*(W/2-W*(it.inset||0)/100-w/2);else x=((it.x||50)/100-.5)*W;}const grounded=!it.sky&&!it.drift&&(!it.fill||/grassland(?:_v8)?\.webp$/.test(it.src));/* 2026-12-03 作者：低角度看會露出紙片底部直線與後方空隙 → 立在地上的紙片往沙裡埋一點（洞穴、土丘是狐獴踩的地方，不埋） */const sink=!grounded||/cave\.webp$|mound\.webp$/.test(it.src)?0:/grassland/.test(it.src)?.3:Math.min(.2,h*.08);const y=it.sky?BASE+H/2:grounded?h/2+.015-sink:BASE+(it.bottom||0)/100*H+h/2;const obj=cutout(it.src,w,h,x,y,(it.corner?-.05:it.breakout?z+.12:z)+j*.003,it.paper!==false&&!it.sky,it.flip);if(it.sky||it.src.endsWith('hills.webp')){curveBackdrop(obj,w,h);if(!it.sky)obj.position.z=Z0+.04;}if(it.drift){clouds.push({obj,x});obj.traverse(o=>{o.castShadow=false;});}});/* ??????????? */});buildSideWalls();buildRocks();buildSandApron();label();zone.actors.forEach((cfg,i)=>{const a={cfg,x:cfg.x,dir:cfg.face||1,index:0,elapsed:0,left:0,obj:null,shadow:null};actors.push(a);pick(a,i);});}
 function pick(a,initial=-1){let opts=a.cfg.behaviors;const sentryBusy=actors.some(o=>o!==a&&o.beh&&o.beh.anim==='stand-look');const used=new Set(actors.filter(o=>o!==a&&o.beh&&(o.cfg.layer===a.cfg.layer||o.beh.anim==='stand-look')).map(o=>o.beh.anim));{const f=opts.filter(b=>!used.has(b.anim));if(f.length)opts=f;}const forceAnim=initial>=0&&new URLSearchParams(location.search).get('anim');/* 審圖用：?anim=dig 讓有這個動作的狐獴一開場就做 */const forced=forceAnim&&a.cfg.behaviors.find(b=>b.anim===forceAnim);a.beh=forced?forced:initial>=0&&!used.has(a.cfg.behaviors[0].anim)?a.cfg.behaviors[0]:opts[Math.floor(Math.random()*opts.length)];a.anim=ANIMALS[0].anims.find(n=>n.id===a.beh.anim);a.index=0;a.elapsed=0;a.left=a.beh.min+Math.random()*(a.beh.max-a.beh.min);if(a.anim.move)a.dir=Math.random()<.5?-1:1;show(a);}
 // 只供專用站哨狐獴使用；頂緣按紙片 alpha 取樣。
 const lookoutPoints=[];
@@ -289,11 +289,11 @@ p.needsUpdate=true;
 
 const seats=[],benchColliders=[],benchGroups=[];
 const wood=new THREE.MeshStandardMaterial({color:'#b9824d',roughness:.93}),steel=new THREE.MeshStandardMaterial({color:'#394b46',roughness:.78});
-// 2026-12-03 Yun草圖：左右兩區、前後兩排，全部正對展場，中間留走道
+// 2026-12-03 作者草圖：左右兩區、前後兩排，全部正對展場，中間留走道
 for(const [i,x,z] of [[0,-2.4,3.3],[1,2.4,3.3],[2,-2.4,5.0],[3,2.4,5.0]]){
  const yaw=0,g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);g.name='公園觀賞長椅'+(i+1);benchColliders.push({x,z,yaw});benchGroups.push(g);
  const part=(w,h,d,px,py,pz,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(px,py,pz);m.castShadow=m.receiveShadow=true;g.add(m);return m;};
- // 2026-12-03 Yun：不要椅背 → 平面長凳（四條椅面木條＋兩側鐵腳）
+ // 2026-12-03 作者：不要椅背 → 平面長凳（四條椅面木條＋兩側鐵腳）
  for(let j=0;j<4;j++)part(2.55,.10,.12,0,.49,-.22+j*.145,wood);
  for(const side of [-1,1]){part(.10,.44,.10,side*1.08,.22,-.2,steel);part(.10,.44,.10,side*1.08,.22,.2,steel);part(.10,.07,.52,side*1.08,.40,0,steel);part(.20,.07,.56,side*1.08,.035,0,steel);}
  for(let j=0;j<3;j++){const v=new THREE.Vector3((j-1)*.77,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),yaw).add(g.position);seats.push({id:`bench-${i+1}-${j+1}`,position:v,yaw:Math.PI+yaw,occupiedBy:null});}
