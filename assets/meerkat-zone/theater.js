@@ -129,11 +129,15 @@ export async function createMeerkatTheater({world,renderer,origin,yaw,onCollider
 const scene=new THREE.Group(); scene.position.copy(origin);scene.rotation.y=yaw;world.add(scene);
 const surfaceLoader=new THREE.TextureLoader();
 function surfaceTexture(path){const t=surfaceLoader.load(path);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
+const PAPER_GLOW=.45,SAND_GLOW=.3,ROCK_GLOW=.35;   /* 紙片、沙地的自體亮度（2026-12-05 作者：展場太暗） */
 const groundTexture=surfaceTexture('assets/meerkat-zone/meerkat-zone/ground_sand.webp');
-const sand=new THREE.MeshStandardMaterial({map:groundTexture,roughness:1});
+const sand=new THREE.MeshStandardMaterial({map:groundTexture,roughness:1,emissive:0xffffff,emissiveMap:groundTexture,emissiveIntensity:SAND_GLOW});
 function mesh(geo,mat,x,y,z){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);scene.add(m);return m;}
 function groundUV(geo){const p=geo.attributes.position,uv=geo.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/2.5,p.getZ(i)/2.5);uv.needsUpdate=true;return geo;}
 const W=7.8,H=4.35,BASE=.28,Z0=-3.5,GAP=.5,zone=ZONES[0];
+// 2026-12-05 作者：展場還是太暗 → 紙片自己發光（用紙片本身的圖當發光圖），背光也看得清楚；沙地也亮一點，才不會紙片亮、地面暗。
+// 觀賞視角要能退遠一點：天空往上加高（只在觀賞視角顯示，走路時看不到這面高牆）。
+const SKY_EXT=3.6;let skyExt=null;
 // 圍石沿這條彎曲邊界堆放（前方低、兩側漸高）；沙地也只鋪到這條線往外一點，邊緣藏在石頭底下。
 const HABITAT_EDGE=[[-4.72,-2.7],[-4.82,-1.9],[-4.62,-1.05],[-4.35,-.35],[-3.7,.12],[-2.85,.42],[-1.9,.28],[-1.0,.5],[0,.38],[.95,.58],[1.85,.36],[2.75,.5],[3.65,.18],[4.32,-.4],[4.68,-1.1],[4.85,-1.9],[4.7,-2.7]];
 // 2026-12-04 作者：「沙地只能在展場內。」→ 沙地範圍＝圍石邊界往外 0.12（藏在石頭下），後方接到背景板後面。
@@ -149,10 +153,12 @@ floor.receiveShadow=true;
 const textures=new Map(),images=new Map(),edges=new Map();let dimensions={};
 const sources=[...new Set([...zone.layers.flatMap(l=>l.items.map(i=>i.src)),...ANIMALS[0].anims.flatMap(a=>a.frames.map(f=>f.src))])].filter(s=>!s.endsWith('/rocks.png'));
 async function load(src){/* decode() 在同時載很多張圖時會無故失敗 → 改等 onload，失敗重試兩次 */const im=await new Promise((ok,bad)=>{let n=0;const go=()=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>{if(++n<3)setTimeout(go,400*n);else bad(new Error(src+" 無法載入"));};m.src=src+(n?(src.includes('?')?'&':'?')+'r='+n:'');};go();});const c=document.createElement('canvas');const k=Math.min(1,1024/Math.max(im.width,im.height));c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);const pixels=ctx.getImageData(0,0,c.width,c.height);for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i]<60)pixels.data[i]=0;ctx.putImageData(pixels,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());textures.set(src,t);images.set(src,{w:dimensions[src]?.w||im.width,h:dimensions[src]?.h||im.height,canvas:c});}
-function cutout(src,w,h,x,y,z,paper=true,flip=false){const g=new THREE.Group();g.position.set(x,y,z);const t=textures.get(src);const mat=new THREE.MeshStandardMaterial({map:t,transparent:false,alphaTest:.35,side:THREE.DoubleSide,roughness:1});const face=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);face.castShadow=true;face.receiveShadow=true;g.add(face);
+function cutout(src,w,h,x,y,z,paper=true,flip=false){const g=new THREE.Group();g.position.set(x,y,z);const t=textures.get(src);const mat=new THREE.MeshStandardMaterial({map:t,transparent:false,alphaTest:.35,side:THREE.DoubleSide,roughness:1,emissive:0xffffff,emissiveMap:t,emissiveIntensity:PAPER_GLOW});const face=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);face.castShadow=true;face.receiveShadow=true;g.add(face);
 // 將透明輪廓向外擴張數個像素，避免矩形白背板露出。
-if(paper){const im=images.get(src),c=document.createElement('canvas');c.width=im.canvas.width;c.height=im.canvas.height;const ctx=c.getContext('2d');for(const [dx,dy] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1]])ctx.drawImage(im.canvas,dx,dy);ctx.globalCompositeOperation='source-in';ctx.fillStyle='#fff9e9';ctx.fillRect(0,0,c.width,c.height);const edge=new THREE.CanvasTexture(c);edge.colorSpace=THREE.SRGBColorSpace;edges.set(src,edge);const em=new THREE.MeshStandardMaterial({map:edge,alphaTest:.3,side:THREE.DoubleSide,roughness:1});for(const zz of [-.025,-.012]){const back=new THREE.Mesh(new THREE.PlaneGeometry(w,h),em);back.position.z=zz;g.add(back);}}
+if(paper){const im=images.get(src),c=document.createElement('canvas');c.width=im.canvas.width;c.height=im.canvas.height;const ctx=c.getContext('2d');for(const [dx,dy] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1]])ctx.drawImage(im.canvas,dx,dy);ctx.globalCompositeOperation='source-in';ctx.fillStyle='#fff9e9';ctx.fillRect(0,0,c.width,c.height);const edge=new THREE.CanvasTexture(c);edge.colorSpace=THREE.SRGBColorSpace;edges.set(src,edge);const em=new THREE.MeshStandardMaterial({map:edge,alphaTest:.3,side:THREE.DoubleSide,roughness:1,emissive:0xffffff,emissiveMap:edge,emissiveIntensity:PAPER_GLOW});for(const zz of [-.025,-.012]){const back=new THREE.Mesh(new THREE.PlaneGeometry(w,h),em);back.position.z=zz;g.add(back);}}
 if(flip)g.scale.x=-1;scene.add(g);g.userData.face=face;return g;}
+// 加高的天空：直接拿天空圖最上面一排像素往上拉，接縫看不出來。
+function extendSky(src,z){const im=images.get(src).canvas,c=document.createElement('canvas');c.width=im.width;c.height=8;c.getContext('2d').drawImage(im,0,1,im.width,1,0,0,im.width,8);const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;const g=new THREE.Group();g.add(new THREE.Mesh(new THREE.PlaneGeometry(W,SKY_EXT),new THREE.MeshStandardMaterial({map:tx,roughness:1,side:THREE.DoubleSide,emissive:0xffffff,emissiveMap:tx,emissiveIntensity:PAPER_GLOW})));g.position.set(0,BASE+H+SKY_EXT/2-.03,z);curveBackdrop(g,W,SKY_EXT);g.visible=false;g.name='觀賞用加高天空';scene.add(g);skyExt=g;}
 function curveBackdrop(obj,w,h,offset=0){
 const rise=.6,radius=(W*W/4+rise*rise)/(2*rise),half=Math.asin(W/2/radius);
 for(const child of obj.children){const geo=new THREE.PlaneGeometry(w,h,96,1),p=geo.attributes.position;
@@ -182,8 +188,10 @@ vec4 rockZ=texture2D(map,sideRotation*(vRockPosition.xy*0.72)+seed+vec2(0.19,0.4
 vec4 rockColor=rockX*weights.x+rockY*weights.y+rockZ*weights.z;
 rockColor.rgb=mix(rockColor.rgb,vec3(0.64,0.43,0.28),0.16);
 diffuseColor*=rockColor;`);
+/* 2026-12-05 作者：紙片自己發光後，立體石頭在背光下顯得很黑 → 石頭也加一點自體亮度（石頭本身顏色 × ROCK_GLOW） */
+shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*'+ROCK_GLOW.toFixed(2)+';');
 };
-material.customProgramCacheKey=()=> 'sandstone-triplanar-v14';
+material.customProgramCacheKey=()=> 'sandstone-triplanar-v15';
 // 第十二輪（小美）：照造景石參考，邊界是彎曲不規則的曲線，大小圓石自然堆放、互相塞縫；前方低、兩側漸高。
 const specs=[];
 {const P=HABITAT_EDGE;
@@ -219,7 +227,7 @@ lowTufts.forEach(([x,z,h],i)=>{const src='assets/meerkat-zone/meerkat-zone/grass
 }
 const clouds=[],actors=[];
 function label(){const c=document.createElement('canvas');c.width=1024;c.height=150;const g=c.getContext('2d');g.fillStyle='#b77f42';g.beginPath();g.roundRect(8,12,1008,124,58);g.fill();g.strokeStyle='#fff6df';g.lineWidth=8;g.stroke();g.fillStyle='#fff9ec';g.font='bold 58px Microsoft JhengHei';g.textAlign='center';g.textBaseline='middle';g.fillText(zone.name,512,77);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;mesh(new THREE.PlaneGeometry(4.2,.62),new THREE.MeshBasicMaterial({map:t,alphaTest:.3,side:THREE.DoubleSide}),0,BASE+H+.52,Z0+.12).name='背景中央招牌';}
-function build(){zone.layers.forEach((layer,i)=>{const z=Z0+i*GAP;layer.items.forEach((it,j)=>{if(i===5 && (it.src.includes("wall_near")||it.src.endsWith("rocks.png")))return;let w,h,x=0;if(it.sky){w=W;h=H;}else{const im=images.get(it.src);if(it.fill||it.w){w=W*(it.w||100)/100;h=w*im.h/im.w;}else{h=it.h/600*H;w=h*im.w/im.h;}if(it.edge)x=(it.edge==='left'?-1:1)*(W/2-W*(it.inset||0)/100-w/2);else x=((it.x||50)/100-.5)*W;}const grounded=!it.sky&&!it.drift&&(!it.fill||/grassland(?:_v8)?\.webp$/.test(it.src));/* 2026-12-03 作者：低角度看會露出紙片底部直線與後方空隙 → 立在地上的紙片往沙裡埋一點（洞穴、土丘是狐獴踩的地方，不埋） */const sink=!grounded||/cave\.webp$|mound\.webp$/.test(it.src)?0:/grassland/.test(it.src)?.3:Math.min(.2,h*.08);const y=it.sky?BASE+H/2:grounded?h/2+.015-sink:BASE+(it.bottom||0)/100*H+h/2;const obj=cutout(it.src,w,h,x,y,(it.corner?-.05:it.breakout?z+.12:z)+j*.003,it.paper!==false&&!it.sky,it.flip);if(it.sky||it.src.endsWith('hills.webp')){curveBackdrop(obj,w,h);if(!it.sky)obj.position.z=Z0+.04;}if(it.drift){clouds.push({obj,x});obj.traverse(o=>{o.castShadow=false;});}});/* ??????????? */});buildSideWalls();buildRocks();buildSandApron();label();zone.actors.forEach((cfg,i)=>{const a={cfg,x:cfg.x,dir:cfg.face||1,index:0,elapsed:0,left:0,obj:null,shadow:null};actors.push(a);pick(a,i);});}
+function build(){zone.layers.forEach((layer,i)=>{const z=Z0+i*GAP;layer.items.forEach((it,j)=>{if(i===5 && (it.src.includes("wall_near")||it.src.endsWith("rocks.png")))return;let w,h,x=0;if(it.sky){w=W;h=H;}else{const im=images.get(it.src);if(it.fill||it.w){w=W*(it.w||100)/100;h=w*im.h/im.w;}else{h=it.h/600*H;w=h*im.w/im.h;}if(it.edge)x=(it.edge==='left'?-1:1)*(W/2-W*(it.inset||0)/100-w/2);else x=((it.x||50)/100-.5)*W;}const grounded=!it.sky&&!it.drift&&(!it.fill||/grassland(?:_v8)?\.webp$/.test(it.src));/* 2026-12-03 作者：低角度看會露出紙片底部直線與後方空隙 → 立在地上的紙片往沙裡埋一點（洞穴、土丘是狐獴踩的地方，不埋） */const sink=!grounded||/cave\.webp$|mound\.webp$/.test(it.src)?0:/grassland/.test(it.src)?.3:Math.min(.2,h*.08);const y=it.sky?BASE+H/2:grounded?h/2+.015-sink:BASE+(it.bottom||0)/100*H+h/2;const obj=cutout(it.src,w,h,x,y,(it.corner?-.05:it.breakout?z+.12:z)+j*.003,it.paper!==false&&!it.sky,it.flip);if(it.sky)extendSky(it.src,obj.position.z);if(it.sky||it.src.endsWith('hills.webp')){curveBackdrop(obj,w,h);if(!it.sky)obj.position.z=Z0+.04;}if(it.drift){clouds.push({obj,x});obj.traverse(o=>{o.castShadow=false;});}});/* ??????????? */});buildSideWalls();buildRocks();buildSandApron();label();zone.actors.forEach((cfg,i)=>{const a={cfg,x:cfg.x,dir:cfg.face||1,index:0,elapsed:0,left:0,obj:null,shadow:null};actors.push(a);pick(a,i);});}
 function pick(a,initial=-1){let opts=a.cfg.behaviors;const sentryBusy=actors.some(o=>o!==a&&o.beh&&o.beh.anim==='stand-look');const used=new Set(actors.filter(o=>o!==a&&o.beh&&(o.cfg.layer===a.cfg.layer||o.beh.anim==='stand-look')).map(o=>o.beh.anim));{const f=opts.filter(b=>!used.has(b.anim));if(f.length)opts=f;}const forceAnim=initial>=0&&new URLSearchParams(location.search).get('anim');/* 審圖用：?anim=dig 讓有這個動作的狐獴一開場就做 */const forced=forceAnim&&a.cfg.behaviors.find(b=>b.anim===forceAnim);a.beh=forced?forced:initial>=0&&!used.has(a.cfg.behaviors[0].anim)?a.cfg.behaviors[0]:opts[Math.floor(Math.random()*opts.length)];a.anim=ANIMALS[0].anims.find(n=>n.id===a.beh.anim);a.index=0;a.elapsed=0;a.left=a.beh.min+Math.random()*(a.beh.max-a.beh.min);if(a.anim.move)a.dir=Math.random()<.5?-1:1;show(a);}
 // 只供專用站哨狐獴使用；頂緣按紙片 alpha 取樣。
 const lookoutPoints=[];
@@ -279,9 +287,9 @@ if(!a.shadow)a.shadow=contactShadow();
 a.shadow.position.set(x,ground+.004,z+.035);a.shadow.scale.set(a.cfg.size*2.9,a.cfg.size*1.65,1);
 a.targetTilt=THREE.MathUtils.clamp(Math.atan2(supportHeight(a,x+w*.35,z)-supportHeight(a,x-w*.35,z),w*.7),-Math.PI*8/180,Math.PI*8/180);
 a.pose={x,z,h,anchor:animAnchor(a,f.src),ground};
-a.ground=ground;a.footError=y+h*(.5-animAnchor(a,f.src))-ground;if(!a.obj){a.obj=cutout(f.src,w,h,x,y,z,true);a.baseW=w;a.baseH=h;}a.obj.position.set(x,y,z);a.obj.scale.set((a.anim.move?a.dir:a.cfg.face)*w/a.baseW,h/a.baseH,1);a.obj.userData.face.material.map=textures.get(f.src);
+a.ground=ground;a.footError=y+h*(.5-animAnchor(a,f.src))-ground;if(!a.obj){a.obj=cutout(f.src,w,h,x,y,z,true);a.baseW=w;a.baseH=h;}a.obj.position.set(x,y,z);a.obj.scale.set((a.anim.move?a.dir:a.cfg.face)*w/a.baseW,h/a.baseH,1);a.obj.userData.face.material.map=a.obj.userData.face.material.emissiveMap=textures.get(f.src);
 // 動物換格時同步更新紙邊，不留下上一格的輪廓。
-if(!edges.has(f.src)){const temp=cutout(f.src,w,h,0,0,0,true);scene.remove(temp);temp.children.forEach(m=>m.geometry.dispose());}for(const child of a.obj.children.slice(1)){child.material.map=edges.get(f.src);child.visible=true;}
+if(!edges.has(f.src)){const temp=cutout(f.src,w,h,0,0,0,true);scene.remove(temp);temp.children.forEach(m=>m.geometry.dispose());}for(const child of a.obj.children.slice(1)){child.material.map=child.material.emissiveMap=edges.get(f.src);child.visible=true;}
 }
 function conformActor(a,dt){
 if(a.transfer){const t=a.transfer;t.remaining-=dt;if(t.remaining<=0){if(!t.hidden){t.hidden=true;t.remaining=.35;a.obj.visible=false;a.shadow.visible=false;}else{a.lookout=t.next;a.x=(t.next.x/W+.5)*100;a.beh=t.beh;a.anim=t.anim;a.index=0;a.elapsed=0;a.left=a.beh.min+Math.random()*(a.beh.max-a.beh.min);a.transfer=null;a.obj.visible=true;a.shadow.visible=true;show(a);}}}
@@ -312,7 +320,7 @@ dimensions=await(await fetch('assets/meerkat-zone/sizes.json')).json();await Pro
 scene.updateMatrixWorld(true);
 const toWorld=(x,y,z)=>scene.localToWorld(new THREE.Vector3(x,y,z));
 onColliders(rockColliders.map(r=>({p:toWorld(r.x,0,r.z),hw:r.rx,hd:r.rz})),benchColliders.map(b=>({p:toWorld(b.x,0,b.z),hw:1.30,hd:.31})));
-return {scene,actors,seats,seatStore,toWorld,update(dt,time){
+return {scene,actors,seats,seatStore,toWorld,skyExt,skyExtH:SKY_EXT,update(dt,time){
 clouds.forEach(c=>c.obj.position.x=c.x+Math.sin(time/14)*.16);actors.forEach(a=>{a.elapsed+=dt*1000;a.left-=dt;const frame=a.anim.frames[a.index];if(a.elapsed>=frame.ms){a.elapsed-=frame.ms;a.index=(a.index+1)%a.anim.frames.length;if(a.anim.move){a.x+=a.dir*(a.beh.speed||3)*frame.ms/1000;const [lo,hi]=a.cfg.range;if(a.x<lo){a.x=lo;a.dir=1;}if(a.x>hi){a.x=hi;a.dir=-1;}}if(a.left<=0&&a.index===0)pick(a);else show(a);}});actors.forEach(a=>conformActor(a,dt));
 }};
 }
