@@ -314,7 +314,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChibi as makeChibiRaw, poseChibi, setHand as setHandRaw, DEFAULT_LOOK } from './chibi.js?v=20261205185541';
+import { makeChibi as makeChibiRaw, poseChibi, setHand as setHandRaw, DEFAULT_LOOK } from './chibi.js?v=20261205231224';
 /* 2026-12-05 作者：人物改成整體自己發光，不用跟著人走的點光和腳下光暈（會打出一個光點）。所有 Q 版小人一樣亮；換裝、拿東西重建的部分也補上 */
 const CHIBI_GLOW=.32, chibiLit=new WeakSet();
 function chibiGlow(o){ o.traverse(m=>{ for(const x of [].concat(m.material||[])) if(x.isMeshToonMaterial&&!chibiLit.has(x)){ x.emissive.copy(x.color); x.emissiveMap=x.map||null; x.emissiveIntensity=CHIBI_GLOW; x.needsUpdate=true; chibiLit.add(x); } }); return o; }
@@ -1194,6 +1194,8 @@ function makeStage(islandKey,kind,title){ const legacyNodes=new Set(scene.childr
 const PAPER_LIGHT={day:1.1,night:1.2};
 const PAPER_FAR=9;   /* 觀賞視角最遠能退多遠（2026-12-05 作者：手機直拿還是太近；天空加高後才能退遠） */   /* 狐獴展場燈的亮度：白天、夜晚多加多少 */
 let paperStage=null,paperRoot=null,paperYaw=0,paperLoading=null,paperError=null,paperView=false,paperPan=0,paperPitch=0,paperZoom=1,paperZoomT=1,paperLight=null,paperSaved=null,paperReviewDone=false;
+// 共用展場載入、恢復顯示與隱藏距離；2026-12-05 作者：展場變多時手機負擔只跟附近的展場有關。
+const STAGE_LOD={load:20,show:24,hide:28};
 const paperSeats=[];
 const paperUI=document.createElement('div');paperUI.id='paperSeats';document.body.append(paperUI);
 paperUI.innerHTML='<button id="paperToggle" hidden>返回休息視角</button><button id="paperStand" hidden>站起來</button><div id="paperZoomBar" hidden><button id="paperZoomIn" aria-label="拉近">＋</button><button id="paperZoomOut" aria-label="拉遠">－</button></div><div id="paperStatus" hidden></div>';
@@ -1206,7 +1208,7 @@ function initPaperStage(origin,yaw){paperRoot=new THREE.Group();paperRoot.positi
  for(const x of [-2.4,2.4])for(const z of [3.3,5]){const p=paperRoot.localToWorld(new THREE.Vector3(x,0,z));STATIC.push({x:p.x,z:p.z,hw:1.30,hd:.31,yaw});}
  KEEP_CLEAR.push([origin.x,origin.z,8.3]);resetGrid();
  /* 2026-12-05 作者：展場整個偏暗（島上的太陽光從展場背後打來）→ 在原本「狐獴」浮字的位置放一盞燈，從上方遠處照亮展場正面 */
- paperLight=new THREE.SpotLight('#fff1dc',0,0,.85,.6,0);paperLight.position.copy(paperRoot.localToWorld(new THREE.Vector3(0,5.3,0)));paperLight.target.position.copy(paperRoot.localToWorld(new THREE.Vector3(0,1.1,-2.3)));scene.add(paperLight,paperLight.target);
+ paperLight=new THREE.SpotLight('#fff1dc',0,0,.85,.6,0);paperLight.position.copy(paperRoot.localToWorld(new THREE.Vector3(0,5.3,0)));paperLight.target.position.copy(paperRoot.localToWorld(new THREE.Vector3(0,1.1,-2.3)));paperLight.visible=false;scene.add(paperLight,paperLight.target);
 }
 function loadPaperStage(){if(paperLoading)return paperLoading;
  paperLoading=import('./assets/meerkat-zone/theater.js?v=20261205-glow').then(m=>m.createMeerkatTheater({world:scene,renderer,origin:paperRoot.position,yaw:paperYaw,onColliders(rocks){for(const r of rocks)STATIC.push({x:r.p.x,z:r.p.z,hw:r.hw,hd:r.hd,yaw:paperYaw});resetGrid();}})).then(st=>{paperStage=st;
@@ -1239,8 +1241,14 @@ function paperCamera(){if(!paperStage)return;
 function updatePaperStage(dt){if(!person||!paperRoot)return;
  const q=new URLSearchParams(location.search),review=q.get('meerkat'),loader=document.getElementById('loader');let entered=loader.classList.contains('out')||loader.style.display==='none';
  if(review&&loader.classList.contains('ready')){loader.classList.add('out');loader.style.display='none';entered=true;}
- if(!paperLoading&&(entered||review||person.position.distanceTo(paperRoot.position)<14))loadPaperStage();
- if(paperStage){paperStage.update(dt,performance.now()/1000);
+ const distance=person.position.distanceTo(paperRoot.position),reviewMode=q.has('meerkat');
+ if(!paperLoading&&(reviewMode||distance<STAGE_LOD.load))loadPaperStage();
+ if(paperStage){
+  // 審圖、座位與觀賞視角保持顯示；兩個門檻避免邊界反覆切換。
+  if(reviewMode||curSeat?.paper||paperView||distance<STAGE_LOD.show)paperStage.scene.visible=true;
+  else if(distance>STAGE_LOD.hide)paperStage.scene.visible=false;
+  if(paperLight)paperLight.visible=paperStage.scene.visible;
+  if(paperStage.scene.visible)paperStage.update(dt,performance.now()/1000);
   if(review&&entered&&!paperReviewDone){paperReviewDone=true;const v=paperStage.toWorld(0,0,6.6);placeAt(v.x,v.z,paperYaw+Math.PI);const t=paperStage.toWorld(0,1.6,-1.5),eye=paperStage.toWorld(0,6.2,camera.aspect<1?20:13.5);controls.target.copy(t);camera.position.copy(eye);if(review==='seat'){takePaperSeat(paperSeats[0],true);paperPan=+(q.get('panx')||0);paperPitch=+(q.get('pany')||0);if(q.has('zoom'))paperZoom=paperZoomT=+q.get('zoom');} }
  }
  /* 休息視角用下方動作列；只有觀賞視角（動作列藏起來）才在上方兩角放小按鈕 */
