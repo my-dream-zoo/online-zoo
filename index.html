@@ -314,7 +314,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261204094600';
+import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261205140535';
 
 /* ==========================================================================
    內容與設定（園方可以自己改）
@@ -890,6 +890,8 @@ function freePoint(x,z){ if(walkable(x,z)) return [x,z]; for(let r=.25;r<=2;r+=.
 // 走一小步：直走被擋住就往左右轉一點繞過去（記住上次往哪邊繞，才不會左右抖）
 let steerSide=1;
 function tryStep(vx,vz){ const p=person.position; if(blocked(p.x,p.z,.1)){ p.x+=vx; p.z+=vz; return true; }
+  /* 2026-12-04 作者 回報人物卡住：站的位置本身不能走（繼續遊戲放回的舊位置、剛載入的石頭碰撞把人包住），每一步都會被擋 → 先拉回最近的空地，找不到就放行 */
+  if(!walkable(p.x,p.z)){ const [fx,fz]=freePoint(p.x,p.z); if(fx!==p.x||fz!==p.z){ p.x=fx; p.z=fz; return true; } p.x+=vx; p.z+=vz; return true; }
   if(walkable(p.x+vx,p.z+vz)){ p.x+=vx; p.z+=vz; return true; }
   const L=Math.hypot(vx,vz), a0=Math.atan2(vx,vz);
   for(const d of [.6,1.1,1.6]) for(const sd of [steerSide,-steerSide]){ const a=a0+d*sd, nx=Math.sin(a)*L, nz=Math.cos(a)*L; if(walkable(p.x+nx,p.z+nz)){ p.x+=nx; p.z+=nz; steerSide=sd; wantYaw=a; return true; } }
@@ -1025,6 +1027,7 @@ function bigSignTex(text,bg){ const c=document.createElement('canvas'), q0=c.get
   bounceText(q,text,w/2,88,fs,bg);
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; return [t,w/170]; }
 const STAGE_SS=1.15;   // 展場（棲地、玻璃、石牆、造景、紙板動物）放大 15%，腹地也跟著加大
+var HIDDEN_TREES=[];   /* 撤掉的舊展場樹：不在 TREES 裡，但立體零件還要藏 */
 function makeStage(islandKey,kind,title){ const legacyNodes=new Set(scene.children), legacyStatic=STATIC.length, legacySeats=SEATS_FIX.length, legacyHills=HILLS.length, legacyClear=KEEP_CLEAR.length, legacyTrees=TREES.length; const tvBenchNodes=[]; const I=ISLANDS[islandKey], dx=I.x-CENTER.x, dz=I.z-CENTER.z, L=Math.hypot(dx,dz), ux=dx/L, uz=dz/L;   /* 展場正面朝中央廣場 */
   const th=Math.atan2(-ux,-uz), Fx=-ux, Fz=-uz, Lx=-uz, Lz=ux, cx=I.x+ux*2.5*STAGE_SS, cz=I.z+uz*2.5*STAGE_SS, at=(fwd,lat)=>[cx+(Fx*fwd+Lx*lat)*STAGE_SS, cz+(Fz*fwd+Lz*lat)*STAGE_SS];   /* 展場整體放大 */
   // 紙板動物的群組（舊的比例 1.3，紙板走近會翻起來）
@@ -1164,7 +1167,7 @@ function makeStage(islandKey,kind,title){ const legacyNodes=new Set(scene.childr
     for(let i=EDIT.length-1;i>=0;i--)if(EDIT[i].objs.some(n=>removed.has(n)))EDIT.splice(i,1);
     for(let i=FADERS.length-1;i>=0;i--)if(removed.has(FADERS[i]))FADERS.splice(i,1);
     const tvSeats=SEATS_FIX.slice(legacySeats).filter(s=>s.tv===islandKey);
-    const oldTrees=TREES.splice(legacyTrees);
+    const oldTrees=TREES.splice(legacyTrees); HIDDEN_TREES.push(...oldTrees);   /* 2026-12-05 作者：舊展場長椅後面的樹擋住觀眾席 → 拿出清單的同時也要藏起來（樹是共用的立體零件，不會跟著撤掉） */
     for(let i=CLIMB.length-1;i>=0;i--)if(oldTrees.some(t=>Math.hypot(t.x-CLIMB[i].x,t.z-CLIMB[i].z)<.05))CLIMB.splice(i,1);
     STATIC.splice(legacyStatic);SEATS_FIX.splice(legacySeats);SEATS_FIX.push(...tvSeats);HILLS.splice(legacyHills);KEEP_CLEAR.splice(legacyClear);
     tvBenchNodes.forEach(n=>STATIC.push({x:n.position.x,z:n.position.z,hw:.7,hd:.3,yaw:n.rotation.y}));
@@ -1177,8 +1180,8 @@ function makeStage(islandKey,kind,title){ const legacyNodes=new Set(scene.childr
 let paperStage=null,paperRoot=null,paperYaw=0,paperLoading=null,paperError=null,paperView=false,paperPan=0,paperPitch=0,paperZoom=1,paperSaved=null,paperReviewDone=false;
 const paperSeats=[];
 const paperUI=document.createElement('div');paperUI.id='paperSeats';document.body.append(paperUI);
-paperUI.innerHTML='<div id="paperNear" hidden><button id="paperRest">坐下休息</button><button id="paperWatch">坐下觀賞</button></div><button id="paperToggle" hidden>返回休息視角</button><button id="paperStand" hidden>站起來</button><div id="paperStatus" hidden></div>';
-const paperStyle=document.createElement('style');paperStyle.textContent=`#paperSeats button{font:600 14px "Microsoft JhengHei",sans-serif;color:#523c29;background:rgba(255,249,234,.95);border:1px solid #bc9765;border-radius:22px;padding:10px 16px;cursor:pointer;touch-action:manipulation}#paperNear{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:35;white-space:nowrap}#paperNear[hidden],#paperSeats [hidden]{display:none!important}#paperStand,#paperToggle{position:fixed;top:70px;z-index:35;font-size:12px!important;padding:7px 11px!important;background:rgba(255,249,234,.72)!important}#paperStand{right:12px}#paperToggle{left:12px}body.paper-view #topBar,body.paper-view #joy,body.paper-view #tapHint,body.paper-view #rmenu,body.paper-view #mini,body.paper-view #hud,body.paper-view #quest,body.paper-view #placeTag,body.paper-view #sideBtns,body.paper-view #ctx,body.paper-view #quizBtn,body.paper-view #bagBtn,body.paper-view #interBtn,body.paper-view #emoteBtn,body.paper-view #emoteMenu,body.paper-view #shopBtn,body.paper-view #toast{visibility:hidden!important}body.paper-view #paperStand,body.paper-view #paperToggle{top:12px}#paperStatus{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);z-index:35;background:#fff5df;padding:10px;border-radius:12px}`;document.head.append(paperStyle);
+paperUI.innerHTML='<button id="paperToggle" hidden>返回休息視角</button><button id="paperStand" hidden>站起來</button><div id="paperStatus" hidden></div>';
+const paperStyle=document.createElement('style');paperStyle.textContent=`#paperSeats{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#paperSeats button{font:600 14px "Microsoft JhengHei",sans-serif;color:#523c29;background:rgba(255,249,234,.95);border:1px solid #bc9765;border-radius:22px;padding:10px 16px;cursor:pointer;touch-action:manipulation}#paperNear{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:35;white-space:nowrap}#paperNear[hidden],#paperSeats [hidden]{display:none!important}#paperStand,#paperToggle{position:fixed;top:70px;z-index:35;font-size:12px!important;padding:7px 11px!important;background:rgba(255,249,234,.72)!important}#paperStand{right:12px}#paperToggle{left:12px}body.paper-view #topBar,body.paper-view #joy,body.paper-view #tapHint,body.paper-view #rmenu,body.paper-view #mini,body.paper-view #hud,body.paper-view #quest,body.paper-view #placeTag,body.paper-view #sideBtns,body.paper-view #ctx,body.paper-view #quizBtn,body.paper-view #bagBtn,body.paper-view #interBtn,body.paper-view #emoteBtn,body.paper-view #emoteMenu,body.paper-view #shopBtn,body.paper-view #toast{visibility:hidden!important}body.paper-view #paperStand,body.paper-view #paperToggle{top:12px}#paperStatus{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);z-index:35;background:#fff5df;padding:10px;border-radius:12px}`;document.head.append(paperStyle);
 const pEl=id=>document.getElementById(id);
 function initPaperStage(origin,yaw){paperRoot=new THREE.Group();paperRoot.position.copy(origin);paperRoot.rotation.y=yaw;scene.add(paperRoot);paperRoot.updateMatrixWorld(true);paperYaw=yaw;
  const p=paperRoot.localToWorld(new THREE.Vector3(0,0,-1.7));
@@ -1199,7 +1202,7 @@ function takePaperSeat(s,viewing){if(!s||!paperStage)return;if(seatMode)standUp(
 }
 function setPaperViewing(on){paperView=on;controls.enabled=!on;person.visible=!on;document.body.classList.toggle('paper-view',on);pEl('paperToggle').textContent=on?'返回休息視角':'切換觀賞視角';if(!on&&paperSaved){camera.position.copy(paperSaved.p);controls.target.copy(paperSaved.t);camera.fov=paperSaved.fov;camera.updateProjectionMatrix();}if(on)paperCamera();}
 function leavePaperSeat(){paperStage?.seatStore.release(curSeat.id,'local-player');setPaperViewing(false);paperSaved=null;}
-pEl('paperRest').onclick=()=>takePaperSeat(nearPaperSeat(2.2),false);pEl('paperWatch').onclick=()=>takePaperSeat(nearPaperSeat(2.2),true);pEl('paperStand').onclick=()=>standUp();pEl('paperToggle').onclick=()=>setPaperViewing(!paperView);
+pEl('paperStand').onclick=()=>standUp();pEl('paperToggle').onclick=()=>setPaperViewing(!paperView);
 let paperDrag=null;
 canvas.addEventListener('pointerdown',e=>{if(!paperView)return;e.stopImmediatePropagation();paperDrag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);},{capture:true});
 canvas.addEventListener('pointermove',e=>{if(!paperView||!paperDrag||paperDrag.id!==e.pointerId)return;e.stopImmediatePropagation();paperPan-=(e.clientX-paperDrag.x)*.008*(1+paperZoom);paperPitch+=(e.clientY-paperDrag.y)*.004;paperDrag.x=e.clientX;paperDrag.y=e.clientY;},{capture:true});
@@ -1218,7 +1221,8 @@ function updatePaperStage(dt){if(!person||!paperRoot)return;
  if(paperStage){paperStage.update(dt,performance.now()/1000);
   if(review&&entered&&!paperReviewDone){paperReviewDone=true;const v=paperStage.toWorld(0,0,6.6);placeAt(v.x,v.z,paperYaw+Math.PI);const t=paperStage.toWorld(0,1.6,-1.5),eye=paperStage.toWorld(0,6.2,camera.aspect<1?20:13.5);controls.target.copy(t);camera.position.copy(eye);if(review==='seat'){takePaperSeat(paperSeats[0],true);paperPan=+(q.get('panx')||0);paperPitch=+(q.get('pany')||0);} }
  }
- const seated=!!curSeat?.paper;pEl('paperNear').hidden=seated||!nearPaperSeat(2.2);pEl('paperToggle').hidden=pEl('paperStand').hidden=!seated;
+ /* 休息視角用下方動作列；只有觀賞視角（動作列藏起來）才在上方兩角放小按鈕 */
+ pEl('paperToggle').hidden=pEl('paperStand').hidden=!(curSeat?.paper&&paperView);
 }
 
 makeStage('狐獴島','meerkat','狐獴'); makeStage('孟加拉虎島','tiger','孟加拉虎');
@@ -1892,7 +1896,10 @@ function setupUI2(){
     const nearPool=Math.abs(P.x-POOL.x)<POOL.hw+2.2&&Math.abs(P.z-POOL.z)<POOL.hd+2.2;
     if(!swimOn&&nearPool) L.push(['換泳衣','swim',wearSwim]); if(swimOn&&!inPool(P.x,P.z)) L.push(['換回衣服','shirt',wearBack]);
     if(seatMode==='chair'&&curSeat&&curSeat.tv) L.push(['觀看直播','tv',()=>openLive(curSeat.tv)]);
-    if(seatMode) L.push(['站起來','stop',()=>doAct('idle')]); else if(nearestSeat(2.2)||nearPaperSeat(2.2)) L.push(['坐下','seat',()=>doAct('sit')]);
+    /* 2026-12-04 作者：狐獴長椅的兩種坐法併進這一排，不另外疊一層、不再出現原本的「坐下」 */
+    if(seatMode){ if(curSeat&&curSeat.paper&&!paperView) L.push(['換觀賞視角','camera',()=>setPaperViewing(true)]); L.push(['站起來','stop',()=>doAct('idle')]); }
+    else if(nearPaperSeat(2.2)) L.push(['坐下休息','seat',()=>takePaperSeat(nearPaperSeat(2.2),false)],['坐下觀賞','camera',()=>takePaperSeat(nearPaperSeat(2.2),true)]);
+    else if(nearestSeat(2.2)) L.push(['坐下','seat',()=>doAct('sit')]);
     if(!inIndoor()&&near(PLACE.室內用餐區,4.4)&&(h==='drink'||h==='chips')) L.push(['進去用餐','home',()=>$('bIndoor').click()]);
     const key=L.map(x=>x[0]).join('|'); { const mt=$('ctx').querySelector('.meter'); if(mt){ const lv=foodLevel(); mt.firstChild.style.height=Math.round(lv*100)+'%'; mt.classList.toggle('low',lv<.3); } } if(key===ctxKey) return; ctxKey=key; const box=$('ctx'); box.innerHTML='';
     L.slice(0,4).forEach(([t,ic,fn])=>{ const b=document.createElement('button'); b.innerHTML=UI_ICON[ic]+t+((ic==='cup'||ic==='chips')&&/一口/.test(t)?`<span class="meter"><i style="height:${Math.round(foodLevel()*100)}%"></i></span>`:''); b.onclick=()=>{ fn(); ctxKey=null; }; box.appendChild(b); }); };
@@ -1990,7 +1997,10 @@ Object.entries(ISLANDS).forEach(([k,I])=>{ if(!I.sect||STAGES[k]||k==='觀景台
 /* 樹不要蓋到遊客要用的地方（2026-11-20 作者）：販賣機正前方、遮陽傘桌椅、座位、垃圾桶、休憩站；販賣機旁邊、後面有樹蔭沒關係 */
 function serviceZones(){ const Z=[]; VENDS.forEach(v=>{ const p=v.g?v.g.position:v, yw=v.g?v.g.rotation.y:v.yaw; Z.push([p.x+Math.sin(yw)*1.0,p.z+Math.cos(yw)*1.0,1.0]); });   /* 用實際位置（擺放模式搬過的也算） */
   SEATS_FIX.forEach(s=>Z.push([s.ax??s.x,s.az??s.z,.6])); STATIC.forEach(o=>{ if(o.r!==undefined&&o.r>=.85&&o.r<=.95) Z.push([o.x,o.z,1.25]); });   /* 遮陽傘桌椅一整組 */
-  REST_STOPS.forEach(r=>Z.push([r.x,r.z,1.6])); [...(typeof TRASH_EXTRA!=='undefined'?TRASH_EXTRA:[])].forEach(t=>Z.push([t.x,t.z,.7])); return Z; }
+  REST_STOPS.forEach(r=>Z.push([r.x,r.z,1.6]));
+  /* 2026-12-05 作者：狐獴觀眾席前後不能有樹冠擋住（長椅區＋後方看展的視線，局部 z 2.5～11.5，後方那棵大樹在 z≈12） */
+  if(paperRoot) for(const x of [-3.6,-1.8,0,1.8,3.6]) for(const z of [2.5,4,5.5,7,8.5,10,11.5]){ const p=paperRoot.localToWorld(new THREE.Vector3(x,0,z)); Z.push([p.x,p.z,1.2]); }
+  [...(typeof TRASH_EXTRA!=='undefined'?TRASH_EXTRA:[])].forEach(t=>Z.push([t.x,t.z,.7])); return Z; }
 /* 主題植物：休憩站、小屋都蓋好之後，在各島的空地補幾棵（雨林／水邊＝椰子樹、兒童牧場＝繽紛樹、台灣原生＝松樹），不會跟東西重疊（2026-11-20 清單第 29 項） */
 { const want={雨林島:3,水邊島:3,兒童牧場島:3,台灣原生島:5};
   for(const [k,n] of Object.entries(want)){ const I=ISLANDS[k], S=I&&I.sect; if(!S) continue; let put=0;
@@ -2733,7 +2743,7 @@ restoreClones(); applyPositions(); drawPanel(); rebuild(); person.position.set(.
 function distTo(o,x,z){ if(o.r!==undefined) return Math.max(0,Math.hypot(x-o.x,z-o.z)-o.r); const c=Math.cos(o.yaw||0), s=Math.sin(o.yaw||0), dx=x-o.x, dz=z-o.z, lx=dx*c-dz*s, lz=dx*s+dz*c; return Math.hypot(Math.max(0,Math.abs(lx)-o.hw),Math.max(0,Math.abs(lz)-o.hd)); }
 { const treeSt=new Set(TREES.map(t=>t.st)), SERV=serviceZones(); for(const t of TREES){ if(t.keep||(t.item&&savedLayout(t.item.id))) continue; const crown=.6*t.sc;
     if(SERV.some(([x,z,r])=>Math.hypot(t.x-x,t.z-z)<r+(t.canopy??crown)*.85)||STATIC.some(o=>!treeSt.has(o)&&distTo(o,t.x,t.z)<(o.r!==undefined&&o.r<=.25?crown:t.st.r+.3))||KEEP_CLEAR.some(([x,z,r])=>Math.hypot(t.x-x,t.z-z)<r)){ t.dead=true; if(t.item){ t.item.off=true; const j=STATIC.indexOf(t.st); } const i=STATIC.indexOf(t.st); if(i>=0) STATIC.splice(i,1); } } }
-{ const Z0=new THREE.Matrix4().makeScale(0,0,0); TREES.forEach(t=>{ if(!t.dead) return; t.f=0; t.parts.forEach(pt=>{ const im=INST[pt.key]&&INST[pt.key].mesh; if(im&&pt.i<im.count){ im.setMatrixAt(pt.i,Z0); im.instanceMatrix.needsUpdate=true; } }); }); }   /* 清掉的樹馬上藏起來，不用等鏡頭經過 */
+{ const Z0=new THREE.Matrix4().makeScale(0,0,0); HIDDEN_TREES.forEach(t=>t.dead=true); [...TREES,...HIDDEN_TREES].forEach(t=>{ if(!t.dead) return; t.f=0; t.parts.forEach(pt=>{ const im=INST[pt.key]&&INST[pt.key].mesh; if(im&&pt.i<im.count){ im.setMatrixAt(pt.i,Z0); im.instanceMatrix.needsUpdate=true; } }); }); }   /* 清掉的樹馬上藏起來，不用等鏡頭經過 */
 resetGrid();   /* 樹整理完再重算找路格子 */
 addEventListener('pagehide',savePos); document.addEventListener('visibilitychange',()=>{ if(document.hidden) savePos(); });
 let PR_CUT=1;   // 跑不動時自動往下調
@@ -2783,7 +2793,7 @@ renderer.setAnimationLoop(()=>{ const raw=clock.getDelta(), dt=Math.min(raw,.05)
 // 位置存在這支手機（瀏覽器 localStorage），不會上傳
 const POS_KEY='zooIslandPos'; let posSaveT=0;
 function savePos(){ if(!progReady||WIPE) return; saveProgress(); if(!person||dressing) return; const P=person.position; if(!walkable(P.x,P.z)&&!seatMode) return; try{ localStorage.setItem(POS_KEY,JSON.stringify({x:+P.x.toFixed(2),z:+P.z.toFixed(2),yaw:+person.rotation.y.toFixed(2),at:Date.now()})); }catch(_){} }
-function placeAt(x,z,yaw){ if(seatMode) standUp(); mover=null; person.position.set(x,0,z); person.rotation.y=yaw; wantYaw=yaw; const phone=matchMedia('(max-width:760px)').matches, D=phone?7.8:6.2, a=yaw+Math.PI;
+function placeAt(x,z,yaw){ if(seatMode) standUp(); mover=null; if(!walkable(x,z)) [x,z]=freePoint(x,z); person.position.set(x,0,z); person.rotation.y=yaw; wantYaw=yaw; const phone=matchMedia('(max-width:760px)').matches, D=phone?7.8:6.2, a=yaw+Math.PI;
   controls.target.set(x,.9,z); camera.position.set(x+Math.sin(a)*D,phone?6.2:4.6,z+Math.cos(a)*D); controls.update(); savePos(); }
 function goStart(){ placeAt(.2,16.4,Math.PI); toast('回到大門口了'); }
 function softGLHint(){ if(!SOFT_GL||sessionStorage.getItem('softGLHint')) return; sessionStorage.setItem('softGLHint','1'); toast('這個瀏覽器沒開顯示卡加速，會很卡：Chrome 設定 → 系統 → 打開「使用圖形加速功能」→ 重新啟動',true); toastT=9; }

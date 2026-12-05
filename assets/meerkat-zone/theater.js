@@ -134,9 +134,17 @@ const sand=new THREE.MeshStandardMaterial({map:groundTexture,roughness:1});
 function mesh(geo,mat,x,y,z){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);scene.add(m);return m;}
 function groundUV(geo){const p=geo.attributes.position,uv=geo.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/2.5,p.getZ(i)/2.5);uv.needsUpdate=true;return geo;}
 const W=7.8,H=4.35,BASE=.28,Z0=-3.5,GAP=.5,zone=ZONES[0];
-const floor=mesh(new THREE.PlaneGeometry(W+3,4.8),sand,0,.008,-1.85);floor.rotation.x=-Math.PI/2;
-const floorUV=floor.geometry.attributes.uv, floorPos=floor.geometry.attributes.position;
-for(let i=0;i<floorUV.count;i++)floorUV.setXY(i,floorPos.getX(i)/2.5,(-floorPos.getY(i)-1.85)/2.5);
+// 圍石沿這條彎曲邊界堆放（前方低、兩側漸高）；沙地也只鋪到這條線往外一點，邊緣藏在石頭底下。
+const HABITAT_EDGE=[[-4.72,-2.7],[-4.82,-1.9],[-4.62,-1.05],[-4.35,-.35],[-3.7,.12],[-2.85,.42],[-1.9,.28],[-1.0,.5],[0,.38],[.95,.58],[1.85,.36],[2.75,.5],[3.65,.18],[4.32,-.4],[4.68,-1.1],[4.85,-1.9],[4.7,-2.7]];
+// 2026-12-04 作者：「沙地只能在展場內。」→ 沙地範圍＝圍石邊界往外 0.12（藏在石頭下），後方接到背景板後面。
+const sandLimit=(()=>{const c=new THREE.CatmullRomCurve3(HABITAT_EDGE.map(([x,z])=>new THREE.Vector3(x,0,z)),false,'centripetal'),pad=.12,poly=[];
+for(let i=0;i<=240;i++){const t=i/240,p=c.getPointAt(t),tg=c.getTangentAt(t);poly.push([p.x-tg.z*pad,p.z+tg.x*pad]);}
+poly.push([4.7+pad,-4.6],[-4.72-pad,-4.6]);return poly;})();
+function insideSand(x,z){let inside=false;for(let i=0,j=sandLimit.length-1;i<sandLimit.length;j=i++){const [xi,zi]=sandLimit[i],[xj,zj]=sandLimit[j];if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)inside=!inside;}return inside;}
+// 只留三個頂點都在邊界內的三角形；格子夠細（約 5 公分），鋸齒會被圍石蓋住。
+function clipSand(geo){const p=geo.attributes.position,idx=geo.index.array,keep=[];for(let i=0;i<idx.length;i+=3){if(insideSand(p.getX(idx[i]),p.getZ(idx[i]))&&insideSand(p.getX(idx[i+1]),p.getZ(idx[i+1]))&&insideSand(p.getX(idx[i+2]),p.getZ(idx[i+2])))keep.push(idx[i],idx[i+1],idx[i+2]);}geo.setIndex(keep);return geo;}
+const floorGeo=new THREE.PlaneGeometry(W+3,4.8,216,96);floorGeo.rotateX(-Math.PI/2);floorGeo.translate(0,0,-1.85);
+const floor=mesh(clipSand(groundUV(floorGeo)),sand,0,.008,0);floor.name='展場內平沙地';
 floor.receiveShadow=true;
 const textures=new Map(),images=new Map(),edges=new Map();let dimensions={};
 const sources=[...new Set([...zone.layers.flatMap(l=>l.items.map(i=>i.src)),...ANIMALS[0].anims.flatMap(a=>a.frames.map(f=>f.src))])].filter(s=>!s.endsWith('/rocks.png'));
@@ -178,7 +186,7 @@ diffuseColor*=rockColor;`);
 material.customProgramCacheKey=()=> 'sandstone-triplanar-v14';
 // 第十二輪（小美）：照造景石參考，邊界是彎曲不規則的曲線，大小圓石自然堆放、互相塞縫；前方低、兩側漸高。
 const specs=[];
-{const P=[[-4.72,-2.7],[-4.82,-1.9],[-4.62,-1.05],[-4.35,-.35],[-3.7,.12],[-2.85,.42],[-1.9,.28],[-1.0,.5],[0,.38],[.95,.58],[1.85,.36],[2.75,.5],[3.65,.18],[4.32,-.4],[4.68,-1.1],[4.85,-1.9],[4.7,-2.7]];
+{const P=HABITAT_EDGE;
 const curve=new THREE.CatmullRomCurve3(P.map(([x,z])=>new THREE.Vector3(x,0,z)),false,'centripetal');const L=curve.getLength();let seed=7;const r=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296;};
 const edgeK=(x,z)=>{const side=Math.min(1,Math.max(0,(Math.abs(x)-3.0)/1.6)),back=Math.min(1,Math.max(0,(-z-.1)/2.2));return Math.max(side,back);};
 // k＝0 是正前方展示面（石頭最小、石帶最細），k＝1 是兩側後方（石頭大、石帶寬、較高）
@@ -205,7 +213,7 @@ wall.name=side<0?'左側完整紙片岩壁':'右側完整紙片岩壁';
 function buildSandApron(){
 const geo=new THREE.PlaneGeometry(10.8,5.2,216,156);geo.rotateX(-Math.PI/2);
 const p=geo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i)-1.55;p.setXYZ(i,x,terrainHeight(x,z),z);}
-groundUV(geo);geo.computeVertexNormals();const apron=mesh(geo,sand,0,0,0);apron.name='四道靜止弧形沙丘';apron.receiveShadow=true;
+groundUV(geo);geo.computeVertexNormals();clipSand(geo);const apron=mesh(geo,sand,0,0,0);apron.name='四道靜止弧形沙丘';apron.receiveShadow=true;
 // ????????????????????
 lowTufts.forEach(([x,z,h],i)=>{const src='assets/meerkat-zone/meerkat-zone/grass.webp',im=images.get(src);const g=cutout(src,h*im.w/im.h,h,x,h/2-.025,z,true,i%2===1);g.rotation.y=(i%5-2)*.25;g.name='石縫小草叢'+(i+1);});
 }
