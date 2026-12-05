@@ -314,7 +314,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261205181749';
+import { makeChibi as makeChibiRaw, poseChibi, setHand as setHandRaw, DEFAULT_LOOK } from './chibi.js?v=20261205185541';
+/* 2026-12-05 作者：人物改成整體自己發光，不用跟著人走的點光和腳下光暈（會打出一個光點）。所有 Q 版小人一樣亮；換裝、拿東西重建的部分也補上 */
+const CHIBI_GLOW=.32, chibiLit=new WeakSet();
+function chibiGlow(o){ o.traverse(m=>{ for(const x of [].concat(m.material||[])) if(x.isMeshToonMaterial&&!chibiLit.has(x)){ x.emissive.copy(x.color); x.emissiveMap=x.map||null; x.emissiveIntensity=CHIBI_GLOW; x.needsUpdate=true; chibiLit.add(x); } }); return o; }
+const makeChibi=(...a)=>chibiGlow(makeChibiRaw(...a));
+const setHand=(p,...a)=>{ const v=setHandRaw(p,...a); chibiGlow(p); return v; };
 
 /* ==========================================================================
    內容與設定（園方可以自己改）
@@ -1784,7 +1789,7 @@ function applyDay(){ const S=skyAt(DAY.t); LAMP_GLOW.forEach(m=>{ m.opacity=m.us
   const day=S.sun>=S.moon, a=(DAY.t-.25)*Math.PI*2, el=day?Math.max(.25,Math.sin(a)):.7;
   keyL.intensity=day?S.sun:S.moon; keyL.color.set(day?S.sc:'#a9b8ff'); if(paperLight) paperLight.intensity=PAPER_LIGHT.day+S.night*PAPER_LIGHT.night;
   const tgt=person?person.position:new THREE.Vector3(); keyL.target.position.copy(tgt); keyL.position.set(tgt.x+Math.cos(a)*7*(day?1:-1),tgt.y+el*10,tgt.z+5);
-  stars.material.opacity=S.night*.9; if(INDOOR_LIGHT) INDOOR_LIGHT.intensity=.3+S.night*2.2; pGlow.intensity=.4+S.night*1.7; pHalo.material.opacity=.05+S.night*.33; GLOW.forEach(g=>g.m.emissiveIntensity=g.base+(g.night-g.base)*S.night);
+  stars.material.opacity=S.night*.9; if(INDOOR_LIGHT) INDOOR_LIGHT.intensity=.3+S.night*2.2; pGlow.intensity=0; pHalo.visible=false;   /* 人物改自體發光（chibiGlow），點光和光暈關掉 */ GLOW.forEach(g=>g.m.emissiveIntensity=g.base+(g.night-g.base)*S.night);
   Object.values(STAGES).forEach(st=>{ if(st.sun){ st.sun.visible=S.night<.5; st.moon.visible=S.night>=.5; } });
   const nm=DAY.t<.24||DAY.t>=.85?'夜晚':DAY.t<.33?'清晨':DAY.t<.68?'白天':DAY.t<.8?'黃昏':'夜晚';
   if(nm!==DAY.name){ DAY.name=nm; document.querySelectorAll('#timeBar [data-time]').forEach(b=>b.classList.toggle('on',b.textContent===nm)); } }
