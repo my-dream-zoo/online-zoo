@@ -314,7 +314,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261205140535';
+import { makeChibi, poseChibi, setHand, DEFAULT_LOOK } from './chibi.js?v=20261205143018';
 
 /* ==========================================================================
    內容與設定（園方可以自己改）
@@ -896,6 +896,15 @@ function tryStep(vx,vz){ const p=person.position; if(blocked(p.x,p.z,.1)){ p.x+=
   const L=Math.hypot(vx,vz), a0=Math.atan2(vx,vz);
   for(const d of [.6,1.1,1.6]) for(const sd of [steerSide,-steerSide]){ const a=a0+d*sd, nx=Math.sin(a)*L, nz=Math.cos(a)*L; if(walkable(p.x+nx,p.z+nz)){ p.x+=nx; p.z+=nz; steerSide=sd; wantYaw=a; return true; } }
   return false; }
+/* 2026-12-05 作者：怕人多或繼續遊戲時又卡住 →「逃離卡點」按鈕（互動選單）。卡住由玩家自己判斷，程式不自動跳。
+   按下去＝移到最近一塊「走得出去」的空地（從那裡一格 15 公分往外，走得到 1.2 公尺外）；5 公尺內都找不到就回大門口。 */
+function isStuckAt(x0,z0){ const OB=obstacles(), ok=(x,z)=>{ const r=regionAt(x,z); return !!r&&!staffOnly(r)&&!blocked(x,z,.2,OB); }, n=.15, R=1.2, seen=new Set(['0,0']), q=[[0,0]];
+  while(q.length){ const [i,j]=q.shift(); for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){ const a=i+di, b=j+dj, k=a+','+b; if(seen.has(k)) continue; seen.add(k); const x=x0+a*n, z=z0+b*n; if(!ok(x,z)) continue; if(Math.hypot(a*n,b*n)>=R) return false; q.push([a,b]); } }
+  return true; }
+function unstick(){ if(!person) return; if(seatMode) standUp(); mover=null; const p=person.position;
+  for(let r=.4;r<=5;r+=.3) for(let k=0;k<24;k++){ const a=k/24*Math.PI*2, x=p.x+Math.sin(a)*r, z=p.z+Math.cos(a)*r;
+    if(walkable(x,z)&&!isStuckAt(x,z)){ p.x=x; p.z=z; savePos(); toast('已經移到旁邊的空地了'); return; } }
+  goStart(); }
 // 找路用的格子：整張地圖一格 0.35 公尺，每一格算過一次就記起來（地圖變大也不會卡）；NPC、遊客這種會動的另外算
 const SG={x0:-80,z0:-120,n:.35,w:460,h:440}; let SGC=new Uint8Array(SG.w*SG.h);
 function resetGrid(){ SGC=new Uint8Array(SG.w*SG.h); }
@@ -1872,7 +1881,7 @@ function setupUI2(){
   const closeMenus=()=>{ [im,em].forEach(m=>m.classList.remove('open')); $('interBtn').classList.remove('on'); $('emoteBtn').classList.remove('on'); };
   const fill=(el,list)=>{ el.innerHTML=''; list.forEach(([t,ic,fn,keep,cls])=>{ const b=document.createElement('button'); b.innerHTML=btnHTML(ic,t); if(cls) b.className=cls; b.onclick=()=>{ if(!keep) closeMenus(); fn(); }; el.appendChild(b); }); };
   const goList=()=>fill(im,[['返回','back',interList,true],['回大門口','home',goStart],['入口廣場','pin',()=>document.querySelector('[data-go=入口廣場]').click()],['遊客服務區','pin',()=>document.querySelector('[data-go=遊客服務區]').click()],['狐獴島','pin',()=>document.querySelector('[data-go=狐獴島]').click()],['孟加拉虎島','pin',()=>document.querySelector('[data-go=孟加拉虎島]').click()],['觀景台','pin',()=>walkTo(...standPoint('觀景台'))],['室內用餐區','home',()=>$('bIndoor').click()]]);
-  function interList(){ fill(im,[['去哪裡','pin',goList,true],['園區地圖','pin',()=>openMap()],['讀科普','book',()=>$('bRead').click()],['小測驗','quiz',()=>$('bQuiz').click(),false,quizOpen()?(quizLeft()?'dot':''):'lock'],['關於','info',()=>openAbout()]]); }
+  function interList(){ fill(im,[['去哪裡','pin',goList,true],['園區地圖','pin',()=>openMap()],['讀科普','book',()=>$('bRead').click()],['小測驗','quiz',()=>$('bQuiz').click(),false,quizOpen()?(quizLeft()?'dot':''):'lock'],['逃離卡點','hand',()=>unstick()],['關於','info',()=>openAbout()]]); }
   const emoteList=()=>fill(em,[['揮手','wave',()=>doAct('wave')],['跳','jump',()=>doAct('jump')],['合掌','pray',()=>doAct('pray')],['鞠躬','bow',()=>doAct('bow')],['拍照','camera',()=>doAct('photo')],['拿籤','lot',()=>doAct('lot')],['坐地上','sitg',()=>doAct('sitGround')],['坐椅子','seat',()=>doAct('sit')],['停下','stop',()=>doAct('idle')]]);
   $('interBtn').onclick=()=>{ const o=!im.classList.contains('open'); closeMenus(); if(o){ interList(); im.classList.add('open'); $('interBtn').classList.add('on'); } };
   $('emoteBtn').onclick=()=>{ const o=!em.classList.contains('open'); closeMenus(); if(o){ emoteList(); em.classList.add('open'); $('emoteBtn').classList.add('on'); } };
